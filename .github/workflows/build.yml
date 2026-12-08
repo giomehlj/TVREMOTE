@@ -1,0 +1,59 @@
+name: Build TvRemote
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - proj-remote.tgz
+      - .github/workflows/build.yml
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Unpack project
+        run: |
+          mkdir -p proj
+          tar xzf proj-remote.tgz -C proj
+          ls -la proj
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build debug APK
+        working-directory: proj
+        run: gradle assembleDebug --no-daemon --stacktrace -PrepoName=${{ github.repository }}
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TvRemote
+          path: proj/app/build/outputs/apk/debug/TvRemote.apk
+          if-no-files-found: error
+
+      - name: Publish release (for the in-app update button)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CODE=$(grep -oP 'versionCode = \K[0-9]+' proj/app/build.gradle.kts)
+          NAME=$(grep -oP 'versionName = "\K[^"]+' proj/app/build.gradle.kts)
+          gh release delete "v$CODE" --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
+          gh release create "v$CODE" proj/app/build/outputs/apk/debug/TvRemote.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "TvRemote $NAME" \
+            --notes "TvRemote $NAME" \
+            --latest
